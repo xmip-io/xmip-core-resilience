@@ -3,7 +3,7 @@ name = "xmip-core-resilience-timeout"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-resilience-timeout"
+repository = "https://github.com/xmip-io/xmip-core-resilience-timeout"
 description = "Timeout guard: an attempt that took longer than its limit is refused, even one that succeeded, unless the guard is lenient. A xmip-core-resilience technology."
 publish.workspace = true
 
