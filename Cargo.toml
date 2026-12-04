@@ -3,7 +3,7 @@ name = "xmip-core-resilience"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-resilience"
+repository = "https://github.com/xmip-io/xmip-core-resilience"
 description = "Retry, timeout, circuit breaker, fallback and rate limiting contracts for Xmip."
 
 [lib]
