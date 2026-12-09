@@ -394,14 +394,22 @@ mod tests {
                 Decision::Proceed
             }
             fn after(&self, attempt: &Attempt) -> Decision {
-                self.0.lock().expect("no poison").push(attempt.clone());
+                self.0
+                    .lock()
+                    .expect("the lock should not be poisoned")
+                    .push(attempt.clone());
                 Decision::Proceed
             }
         }
         let watching = Watching(std::sync::Mutex::new(Vec::new()));
         let guards: [&dyn Guard; 1] = [&watching];
-        let _: Result<Guarded<()>, Failure> = execute(&guards, || Err(Failure::permanent("no")));
-        let attempts = watching.0.lock().expect("no poison");
+        let outcome: Result<Guarded<()>, Failure> =
+            execute(&guards, || Err(Failure::permanent("no")));
+        assert!(
+            outcome.is_err(),
+            "a permanent failure should end the attempts"
+        );
+        let attempts = watching.0.lock().expect("the lock should not be poisoned");
         assert_eq!(attempts.len(), 1);
         assert_eq!(attempts[0].number, 1);
         assert!(!attempts[0].succeeded());
