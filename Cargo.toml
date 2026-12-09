@@ -15,3 +15,4 @@ path = ".src/lib.rs"
 xcore = { workspace = true }
 
 [lints]
+workspace = true
