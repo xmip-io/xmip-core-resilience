@@ -46,3 +46,10 @@ the rate limit its refill, so a test steps the one test clock,
 `xcore::clock::Stepped`, past the edge rather than sleeping. `execute`'s
 wait for what a guard asked is real time (ADR-0068, amendment
 2026-11-15).
+
+## Verification
+
+The six guards share this repository and keep separate Rust packages.
+Run `cargo test --locked -p 'xmip-core-resilience*'` from the Xmip workspace
+to test all seven packages. Select a single package by its full name.
+The Xmip workspace workflow runs the group on main and on pull requests.

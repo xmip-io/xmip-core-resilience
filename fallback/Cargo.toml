@@ -1,0 +1,23 @@
+[package]
+name = "xmip-core-resilience-fallback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository = "https://github.com/xmip-io/xmip-core-resilience"
+description = "Fallback guard: a failed attempt is answered by the fallback, every failure or only the permanent ones. A xmip-core-resilience technology."
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# A Technology depends on its parent Capability, never the reverse
+# (repository-model.md).
+resilience = { workspace = true }
+
+[dev-dependencies]
+# The failure a test hands the guard.
+xcore = { workspace = true }
+
+[lints]
+workspace = true
