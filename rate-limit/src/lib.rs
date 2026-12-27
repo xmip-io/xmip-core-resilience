@@ -7,42 +7,31 @@
 //! permit rather than being refused — a rate limit shapes the flow, it never
 //! turns anything away. The wait spends the permit that will exist when it
 //! ends, so a queue of waiting attempts is spaced one interval apart. The
-//! bucket lives behind a lock, so one limit may stand in front of many
-//! callers, and is refilled by the monotonic reading of the Clock it is
+//! counting is `xcore::rate`, by which a Receive Location's limits count
+//! too. The bucket lives behind a lock, so one limit may stand in front of
+//! many callers, and is refilled by the monotonic reading of the Clock it is
 //! handed (`xcore::Clock::monotonic_nanos`; ADR-0068, amendment
 //! 2026-11-15), so a test steps its clock to the next permit.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use xcore::Clock;
-use xcore::clock::{between, nanos};
 use xcore::lock::Locked;
+use xcore::rate::Rate;
 
 use resilience::{Attempt, Decision, Guard};
 
-#[derive(Debug)]
-struct Bucket {
-    tokens: u32,
-    /// When the bucket was last brought up to date, on the clock's monotonic
-    /// reading; the permits earned since are not yet in `tokens`.
-    refilled_at: i128,
-}
-
 /// The rate limit guard.
 pub struct RateLimit {
-    interval: Duration,
-    burst: u32,
     clock: Arc<dyn Clock>,
-    bucket: Mutex<Bucket>,
+    bucket: Mutex<Rate>,
 }
 
-/// The interval, the burst and the bucket: the clock has no words of its
-/// own.
+/// The bucket, with its interval and its burst: the clock has no words of
+/// its own.
 impl std::fmt::Debug for RateLimit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RateLimit")
-            .field("interval", &self.interval)
-            .field("burst", &self.burst)
             .field("bucket", &self.bucket)
             .finish_non_exhaustive()
     }
@@ -54,51 +43,19 @@ impl RateLimit {
     /// waits.
     #[must_use]
     pub fn new(permits_per: Duration, burst: u32, clock: Arc<dyn Clock>) -> Self {
-        let burst = burst.max(1);
-        let refilled_at = clock.monotonic_nanos();
+        let bucket = Rate::new(1, permits_per, burst.into(), clock.monotonic_nanos());
         Self {
-            interval: permits_per,
-            burst,
             clock,
-            bucket: Mutex::new(Bucket {
-                tokens: burst,
-                refilled_at,
-            }),
+            bucket: Mutex::new(bucket),
         }
     }
 
     /// The permits held right now, after the ones earned since the last
     /// attempt are counted in.
     #[must_use]
-    pub fn available(&self) -> u32 {
-        let mut bucket = self.lock();
+    pub fn available(&self) -> u64 {
         let now = self.clock.monotonic_nanos();
-        self.refill(&mut bucket, now);
-        bucket.tokens
-    }
-
-    fn refill(&self, bucket: &mut Bucket, now: i128) {
-        if self.interval.is_zero() {
-            bucket.tokens = self.burst;
-            bucket.refilled_at = now;
-            return;
-        }
-        let earned = between(bucket.refilled_at, now).as_nanos() / self.interval.as_nanos();
-        if earned == 0 {
-            return;
-        }
-        let earned = u32::try_from(earned).unwrap_or(u32::MAX);
-        bucket.tokens = bucket.tokens.saturating_add(earned).min(self.burst);
-        bucket.refilled_at = if bucket.tokens == self.burst {
-            now
-        } else {
-            let refilled = nanos(self.interval.saturating_mul(earned));
-            bucket.refilled_at.saturating_add(refilled)
-        };
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Bucket> {
-        self.bucket.locked()
+        self.bucket.locked().available(now)
     }
 }
 
@@ -108,19 +65,13 @@ impl Guard for RateLimit {
     }
 
     fn before(&self, _: u32) -> Decision {
-        let mut bucket = self.lock();
         let now = self.clock.monotonic_nanos();
-        self.refill(&mut bucket, now);
-        if bucket.tokens > 0 {
-            bucket.tokens -= 1;
-            return Decision::Proceed;
+        let wait = self.bucket.locked().take(1, now);
+        if wait.is_zero() {
+            Decision::Proceed
+        } else {
+            Decision::Wait(wait)
         }
-        // The next permit lands one interval after the last refill; this
-        // attempt takes it, so the refill clock moves on by one interval.
-        let ready_at = bucket.refilled_at.saturating_add(nanos(self.interval));
-        bucket.refilled_at = ready_at;
-        drop(bucket);
-        Decision::Wait(between(now, ready_at))
     }
 
     fn after(&self, _: &Attempt) -> Decision {
